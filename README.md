@@ -1,10 +1,6 @@
 # Analisis Automatizado de Tweets con IA
 
-Proyecto final para Coderhouse.
-
-Arme un workflow en n8n que analiza tweets automaticamente usando la API de OpenAI (GPT-4o-mini). 
-Cuando alguien carga un tweet en una hoja de Google Sheets, el sistema lo clasifica como positivo o negativo. 
-Si es negativo, genera un analisis completo con resumen, razones, nivel de severidad y una respuesta sugerida para el community manager, y lo manda todo por email.
+Proyecto final para Coderhouse. Arme un workflow en n8n que analiza tweets automaticamente usando la API de OpenAI (GPT-4o-mini). Cuando alguien carga un tweet en una hoja de Google Sheets, el sistema lo clasifica como positivo o negativo. Si es negativo, genera un analisis completo con resumen, razones, nivel de severidad y una respuesta sugerida para el community manager, y lo manda todo por email.
 
 Tambien integre la API de Giphy para buscar un GIF relacionado con cada tweet (negativo o positivo) y adjuntarlo en el email y en el registro de Google Sheets.
 
@@ -44,19 +40,25 @@ Entrega_final/
 
 ## Como usarlo
 
-1. Importar `workflow.json` en n8n Cloud (Workflows > Import from file)
+1. Importar `workflow.json` en n8n Cloud (Workflows > Import from file) o en dado caso que lot engan en local. solo copiar y pegar o arrasatrar
 2. Crear las credenciales:
+
    - **Header Auth** para OpenAI (Name: `Authorization`, Value: `Bearer sk-tu-key`)
    - **Google Sheets OAuth2** (Sign in with Google)
    - **SMTP** para Gmail (smtp.gmail.com, port 465, SSL, contrasena de app)
+
+
 3. Crear una hoja en Google Sheets con dos pestanas:
    - **Tweets**: columnas `id`, `author`, `text`, `date`
    - **Resultados**: columnas `tweet_id`, `tweet_author`, `tweet_text`, `tweet_date`, `sentiment`, `sentiment_score`, `summary`, `reasons`, `severity`, `category`, `suggested_response`, `processed_at`, `gif_url`, `gif_title`
 4. Configurar variables en Settings > Variables:
+
    - `GOOGLE_SHEET_IDS` - ID de la hoja (entre /d/ y /edit en la URL)
    - `NOTIFICATION_EMAIL_FROM` - email que envia
    - `NOTIFICATION_EMAIL_TO` - email que recibe las alertas
    - `GIPHY_API_KEY` - key gratis de developers.giphy.com
+
+   
 5. Activar el workflow y cargar tweets en la pestana Tweets
 
 
@@ -96,7 +98,6 @@ Entrega_final/
 
 ## Seguridad
 
-- Las API Keys van en el sistema de credenciales de n8n, no en el codigo
 - Variables de entorno para datos sensibles
 - try/catch en los nodos Code
 - neverError en los HTTP Request para que no se corte el flujo
@@ -105,3 +106,5 @@ Entrega_final/
 ## Repositorio
 
 https://github.com/pimpledmikey/Analisis-Automatizado-de-Tweets
+
+

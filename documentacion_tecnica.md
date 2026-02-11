@@ -5,12 +5,14 @@
 El sistema monitorea una hoja de Google Sheets donde se van cargando tweets de una empresa. Cuando aparece un tweet nuevo, automaticamente:
 
 1. Lo manda a la API de OpenAI para clasificar si es positivo o negativo
-2. Si es negativo, hace una segunda llamada a la API para generar un analisis con resumen, razones de la negatividad, nivel de severidad y una respuesta sugerida
-3. Busca un GIF relacionado en la API de Giphy basado en la categoria del tweet
-4. Manda un email al equipo con todo ese analisis y el GIF incluido
-5. Guarda los resultados en una segunda pestana de la misma hoja
 
-El punto central es la integracion directa con la API REST de OpenAI usando nodos HTTP Request de n8n. Esto tiene la ventaja de que funciona en cualquier version de n8n sin depender de nodos extra o plugins. Ademas, la integracion con Giphy le da un toque visual al email que lo hace mas entretenido de leer.
+2. Si es negativo, hace una segunda llamada a la API para generar un analisis con resumen, razones de la negatividad, nivel de severidad y una respuesta sugerida
+
+3. Busca un GIF relacionado en la API de Giphy basado en la categoria del tweet par darle mejor respuesdta visual para elm usuario 
+
+4. Manda un email al equipo con todo ese analisis y el GIF incluido
+
+5. Guarda los resultados en una segunda pestana de la misma hoja
 
 
 ## 2. Diagrama del flujo
@@ -100,14 +102,14 @@ Monitorea la hoja y cuando detecta una fila nueva, captura los datos y los manda
 
 ### 3.2 Preparar Datos del Tweet (Set)
 
-- Tipo: set v3.4
+- Tipo: set 
 
 Extrae los 4 campos del tweet y los pone en variables con nombres limpios: tweet_text, tweet_author, tweet_id, tweet_date. Esto facilita referenciarlos en el resto del workflow.
 
 
 ### 3.3 LLM 1 - Clasificador de Sentimiento (HTTP Request)
 
-- Tipo: httpRequest v4.2
+- Tipo: httpRequest 
 - Metodo: POST
 - URL: https://api.openai.com/v1/chat/completions
 - Autenticacion: Header Auth (Authorization: Bearer sk-...)
@@ -153,7 +155,7 @@ La salida tiene estos campos:
 
 ### 3.5 Es Negativo? (If)
 
-- Tipo: if v2.2
+- Tipo: if 
 - Condicion: sentiment equals "NEGATIVO" (case insensitive)
 
 Si es negativo, manda a la rama de analisis detallado. Si no, manda a verificar si hubo error.
@@ -161,7 +163,7 @@ Si es negativo, manda a la rama de analisis detallado. Si no, manda a verificar 
 
 ### 3.6 LLM 2 - Analisis Detallado (HTTP Request)
 
-- Tipo: httpRequest v4.2
+- Tipo: httpRequest 
 - Mismo endpoint de OpenAI
 - temperatura 0.3, max_tokens 500
 
@@ -175,7 +177,10 @@ Solo se ejecuta para tweets negativos. El prompt le pide al modelo que genere:
 | category | producto, servicio, precio, atencion u otro |
 | suggested_response | Borrador de respuesta para el community manager |
 
+
+
 Ejemplo:
+
 ```json
 {
   "summary": "El cliente reporta que el producto llego danado y no recibio respuesta del soporte.",
@@ -293,8 +298,12 @@ Esto agrega el header Authorization automaticamente a cada request.
 La API de Giphy se conecta con otro nodo HTTP Request, pero mas simple: es un GET con la API Key como query parameter (no necesita header auth).
 
 - URL: https://api.giphy.com/v1/gifs/search
+
 - La Key se pasa como parametro api_key
+
+
 - El termino de busqueda combina la categoria del tweet + "fail" para obtener GIFs relevantes
+
 - Se limita a 5 resultados con rating G (contenido seguro)
 
 Para obtener la key gratis: developers.giphy.com -> Create App -> API.
@@ -302,47 +311,20 @@ Para obtener la key gratis: developers.giphy.com -> Create App -> API.
 El nodo siguiente (Preparar GIF + Datos) elige un GIF al azar de los resultados y toma la URL de images.fixed_height.url, que tiene buen tamanio para emails.
 
 
-## 5. Manejo de errores
-
-| Que puede fallar | Como se maneja |
-|------------------|----------------|
-| API de Giphy caida o sin resultados | neverError: true, el Code pone gif_url vacio. El email se manda sin GIF, Sheets se carga sin GIF |
-| API de OpenAI caida o lenta | neverError: true en HTTP Request, el Code detecta el error |
-| Respuesta no es JSON valido | El parser busca keywords como fallback |
-| Respuesta inesperada (ni POSITIVO ni NEGATIVO) | Se marca como ERROR y se notifica por email |
-| Error en el parsing del analisis | Try/catch con valores por defecto |
-| Google Sheets no disponible | Error en logs de n8n |
-| Credenciales vencidas | Se muestra en el panel de Executions |
-
 
 ## 6. Canal de notificacion: Email por SMTP
 
-Se eligio email por SMTP porque:
+Elegi email por SMTP porque:
+
 - Es universal, todos tienen email
 - Soporta HTML para diseño del mensaje
 - Los emails quedan como registro
 - No necesita bots ni apps externas
 
 Configuracion en n8n:
+
 1. Settings > Credentials > Add > SMTP
 2. Para Gmail: host smtp.gmail.com, port 465, SSL activado
 3. Se necesita una contrasena de aplicacion (no la contrasena normal)
 
-Si se quisiera cambiar a Telegram o Slack, solo hay que reemplazar los nodos de Email por los de Telegram/Slack y configurar las credenciales correspondientes. El resto del workflow queda igual.
 
-
-## 7. Consideraciones sobre los prompts
-
-Los prompts estan disenados para minimizar la ambiguedad:
-
-- El clasificador pide respuesta estricta y corta. Con temperatura baja y formato JSON forzado, las chances de que devuelva algo raro son minimas.
-
-- El analizador tiene un prompt mas largo que describe exactamente los 5 campos que esperamos. La temperatura un poco mas alta le da margen para ser creativo con el resumen y la respuesta sugerida.
-
-- Se evitan instrucciones vagas como "analiza el tweet". En cambio se especifica exactamente que formato, que campos y que restricciones tiene.
-
-Para mas detalle sobre los prompts, las justificaciones y las limitaciones, ver el archivo prompts.txt.
-
-
----
-Proyecto Final - Automatizacion con n8n y LLMs - Febrero 2026
