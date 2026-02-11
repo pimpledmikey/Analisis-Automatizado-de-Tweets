@@ -325,7 +325,23 @@
             "processed_at": "={{ $json.processed_at }}",
             "gif_url": "={{ $json.gif_url }}",
             "gif_title": "={{ $json.gif_title }}"
-          }
+          },
+          "schema": [
+            {"id": "tweet_id", "displayName": "tweet_id", "type": "string"},
+            {"id": "tweet_author", "displayName": "tweet_author", "type": "string"},
+            {"id": "tweet_text", "displayName": "tweet_text", "type": "string"},
+            {"id": "tweet_date", "displayName": "tweet_date", "type": "string"},
+            {"id": "sentiment", "displayName": "sentiment", "type": "string"},
+            {"id": "sentiment_score", "displayName": "sentiment_score", "type": "string"},
+            {"id": "summary", "displayName": "summary", "type": "string"},
+            {"id": "reasons", "displayName": "reasons", "type": "string"},
+            {"id": "severity", "displayName": "severity", "type": "string"},
+            {"id": "category", "displayName": "category", "type": "string"},
+            {"id": "suggested_response", "displayName": "suggested_response", "type": "string"},
+            {"id": "processed_at", "displayName": "processed_at", "type": "string"},
+            {"id": "gif_url", "displayName": "gif_url", "type": "string"},
+            {"id": "gif_title", "displayName": "gif_title", "type": "string"}
+          ]
         },
         "options": {}
       },
@@ -409,7 +425,23 @@
             "processed_at": "={{ $json.processed_at }}",
             "gif_url": "={{ $json.gif_url }}",
             "gif_title": "={{ $json.gif_title }}"
-          }
+          },
+          "schema": [
+            {"id": "tweet_id", "displayName": "tweet_id", "type": "string"},
+            {"id": "tweet_author", "displayName": "tweet_author", "type": "string"},
+            {"id": "tweet_text", "displayName": "tweet_text", "type": "string"},
+            {"id": "tweet_date", "displayName": "tweet_date", "type": "string"},
+            {"id": "sentiment", "displayName": "sentiment", "type": "string"},
+            {"id": "sentiment_score", "displayName": "sentiment_score", "type": "string"},
+            {"id": "summary", "displayName": "summary", "type": "string"},
+            {"id": "reasons", "displayName": "reasons", "type": "string"},
+            {"id": "severity", "displayName": "severity", "type": "string"},
+            {"id": "category", "displayName": "category", "type": "string"},
+            {"id": "suggested_response", "displayName": "suggested_response", "type": "string"},
+            {"id": "processed_at", "displayName": "processed_at", "type": "string"},
+            {"id": "gif_url", "displayName": "gif_url", "type": "string"},
+            {"id": "gif_title", "displayName": "gif_title", "type": "string"}
+          ]
         },
         "options": {}
       },
