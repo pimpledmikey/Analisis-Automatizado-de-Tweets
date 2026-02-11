@@ -19,7 +19,7 @@ Google Sheets (nueva fila) --> Preparar datos --> OpenAI (clasifica sentimiento)
 
 ## Tecnologias
 
-- n8n Cloud (v2.7.4)
+- n8n Cloud 
 - OpenAI API (GPT-4o-mini) via HTTP Request
 - Giphy API
 - Google Sheets (trigger + registro)
