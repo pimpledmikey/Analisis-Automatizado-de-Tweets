@@ -1,0 +1,107 @@
+================================================================================
+PROMPTS USADOS EN EL WORKFLOW
+
+
+Proyecto Final - Automatizacion con n8n y LLMs
+================================================================================
+
+
+--------------------------------------------------------------------------------
+NODO LLM 1: CLASIFICADOR DE SENTIMIENTO
+Modelo: GPT-4o-mini  |  Temperatura: 0.1  |  Max Tokens: 50
+Se llama via HTTP Request a la API de OpenAI (POST /v1/chat/completions)
+--------------------------------------------------------------------------------
+
+SYSTEM PROMPT:
+
+Eres un clasificador de sentimiento de tweets para una empresa. Analiza el texto
+del tweet y clasifica su sentimiento. Responde UNICAMENTE con un JSON valido con
+dos campos: sentiment (POSITIVO o NEGATIVO en mayusculas) y score (numero decimal
+entre 0 y 1 que indica tu nivel de confianza). No incluyas explicaciones, texto
+adicional ni formato markdown. Si el tweet contiene sarcasmo o ironia con
+intencion negativa, clasificalo como NEGATIVO.
+
+USER PROMPT:
+
+Clasifica el sentimiento de este tweet: [texto del tweet]
+
+
+Por que se eligieron estos parametros:
+
+- Temperatura en 0.1: al ser una tarea de clasificacion binaria, necesitamos que
+  el modelo sea lo mas determinista posible. Una temperatura alta haria que las
+  respuestas varien demasiado entre ejecuciones.
+
+- Max tokens en 50: la respuesta que esperamos es corta (unos 30 tokens como
+  mucho), asi que limitamos para no desperdiciar tokens ni plata.
+
+- response_format json_object: esto le dice a OpenAI que tiene que devolver SI O
+  SI un JSON valido. Nos ahorra mucho dolor de cabeza al parsear.
+
+- El prompt pide explicitamente que no incluya texto adicional. Esto es clave
+  porque sino el modelo tiende a agregar explicaciones tipo "El sentimiento del
+  tweet es..." y eso rompe el parsing.
+
+
+--------------------------------------------------------------------------------
+NODO LLM 2: ANALISIS DETALLADO (SOLO PARA TWEETS NEGATIVOS)
+Modelo: GPT-4o-mini  |  Temperatura: 0.3  |  Max Tokens: 500
+Se llama via HTTP Request a la API de OpenAI (POST /v1/chat/completions)
+--------------------------------------------------------------------------------
+
+SYSTEM PROMPT:
+
+Eres un analista experto en comunicacion digital y reputacion de marca. Analiza
+tweets negativos sobre una empresa y genera informacion util para el equipo.
+Responde UNICAMENTE con un JSON valido con estos campos: summary (resumen
+conciso del tweet en 1-2 oraciones), reasons (array con las razones especificas
+del sentimiento negativo), severity (alta, media o baja segun impacto potencial
+en reputacion), category (producto, servicio, precio, atencion u otro),
+suggested_response (borrador de respuesta empatica y profesional para el
+community manager). No incluyas texto fuera del JSON.
+
+USER PROMPT:
+
+Analiza este tweet negativo de @[autor]: [texto del tweet]
+(Score de negatividad: [score])
+
+
+Por que se eligieron estos parametros:
+
+- Temperatura en 0.3: un poco mas alta que el clasificador porque aca necesitamos
+  que el modelo sea un poco mas creativo (tiene que redactar un resumen y una
+  respuesta sugerida). Pero no tan alta como para que se vaya por las ramas.
+
+- Max tokens en 500: el analisis es mas largo que la clasificacion. Necesita
+  espacio para el resumen, las razones y la respuesta sugerida.
+
+- Se le pasa el autor, el texto y el score como contexto para que el LLM tenga
+  toda la info necesaria.
+
+- El campo suggested_response funciona como un valor agregado extra: basicamente
+  es un tercer "uso" del LLM que genera un borrador de respuesta para el
+  community manager, ahorrando tiempo al equipo.
+
+
+--------------------------------------------------------------------------------
+LIMITACIONES Y SESGOS QUE HAY QUE TENER EN CUENTA
+--------------------------------------------------------------------------------
+
+1. Idioma: los modelos de OpenAI en general rinden mejor en ingles. En espanol
+   coloquial, con modismos regionales o emojis, la clasificacion puede fallar.
+
+2. Sarcasmo: aunque el prompt aclara como manejar el sarcasmo, los LLMs todavia
+   tienen problemas con la ironia sutil, especialmente en espanol.
+
+3. Sin contexto de conversacion: el modelo analiza cada tweet por separado. No
+   tiene acceso al hilo completo ni a tweets anteriores. Un tweet como "Genial,
+   otro fallo mas" podria mal interpretarse sin el contexto.
+
+4. Alucinaciones: el segundo LLM puede inventar razones que no estan en el tweet
+   original, o dar una respuesta sugerida demasiado generica.
+
+5. Consistencia: la temperatura baja ayuda pero no garantiza 100%. El mismo
+   tweet procesado dos veces podria dar scores ligeramente diferentes.
+
+6. Costo: cada llamada a la API de OpenAI tiene un costo. Con alto volumen de
+   tweets, los costos se acumulan.

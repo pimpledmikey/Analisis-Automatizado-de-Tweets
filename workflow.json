@@ -1,0 +1,714 @@
+{
+  "name": "Analisis Automatizado de Tweets - Proyecto Final",
+  "nodes": [
+    {
+      "parameters": {
+        "pollTimes": {
+          "item": [
+            {
+              "mode": "everyMinute"
+            }
+          ]
+        },
+        "documentId": {
+          "__rl": true,
+          "value": "={{ $vars.GOOGLE_SHEET_IDS }}",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Tweets",
+          "mode": "name"
+        },
+        "event": "rowAdded",
+        "options": {}
+      },
+      "id": "a1b2c3d4-0001-4000-a000-000000000001",
+      "name": "Trigger - Nueva Fila en Google Sheets",
+      "type": "n8n-nodes-base.googleSheetsTrigger",
+      "typeVersion": 1,
+      "position": [
+        200,
+        400
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "GOOGLE_SHEETS_CREDENTIAL_ID",
+          "name": "Google Sheets OAuth2"
+        }
+      },
+      "notes": "Trigger automatico que detecta filas nuevas en la hoja Tweets cada minuto. Cada fila tiene: id, author, text, date."
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "set-tweet-text",
+              "name": "tweet_text",
+              "value": "={{ $json.text }}",
+              "type": "string"
+            },
+            {
+              "id": "set-tweet-author",
+              "name": "tweet_author",
+              "value": "={{ $json.author }}",
+              "type": "string"
+            },
+            {
+              "id": "set-tweet-id",
+              "name": "tweet_id",
+              "value": "={{ $json.id }}",
+              "type": "string"
+            },
+            {
+              "id": "set-tweet-date",
+              "name": "tweet_date",
+              "value": "={{ $json.date }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "a1b2c3d4-0001-4000-a000-000000000002",
+      "name": "Preparar Datos del Tweet",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        420,
+        400
+      ],
+      "notes": "Extrae y normaliza los campos del tweet para uso en nodos posteriores."
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.openai.com/v1/chat/completions",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({model: 'gpt-4o-mini', temperature: 0.1, max_tokens: 50, response_format: {type: 'json_object'}, messages: [{role: 'system', content: 'Eres un clasificador de sentimiento de tweets para una empresa. Analiza el texto del tweet y clasifica su sentimiento. Responde UNICAMENTE con un JSON valido con dos campos: sentiment (POSITIVO o NEGATIVO en mayusculas) y score (numero decimal entre 0 y 1 que indica tu nivel de confianza). No incluyas explicaciones, texto adicional ni formato markdown. Si el tweet contiene sarcasmo o ironia con intencion negativa, clasificalo como NEGATIVO.'}, {role: 'user', content: 'Clasifica el sentimiento de este tweet: ' + $json.tweet_text}]}) }}",
+        "options": {
+          "response": {
+            "response": {
+              "neverError": true
+            }
+          }
+        }
+      },
+      "id": "a1b2c3d4-0001-4000-a000-000000000003",
+      "name": "LLM 1 - Clasificador de Sentimiento",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        640,
+        400
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "OPENAI_HEADER_AUTH_ID",
+          "name": "OpenAI API"
+        }
+      },
+      "notes": "Llama a la API de OpenAI (GPT-4o-mini) para clasificar el sentimiento del tweet. Usa temperatura 0.1 para respuestas consistentes y response_format json_object para forzar JSON valido."
+    },
+    {
+      "parameters": {
+        "jsCode": "// Parsear la respuesta de la API de OpenAI (clasificacion)\nconst items = $input.all();\nconst results = [];\n\nfor (const item of items) {\n  try {\n    const tweetData = $('Preparar Datos del Tweet').item.json;\n    const response = item.json;\n\n    // Verificar si hubo error en la API\n    if (response.error) {\n      results.push({\n        json: {\n          ...tweetData,\n          sentiment: 'ERROR',\n          sentiment_score: 0,\n          error_message: response.error.message || 'Error en la API de OpenAI',\n          classification_raw: JSON.stringify(response.error),\n          processed_at: new Date().toISOString()\n        }\n      });\n      continue;\n    }\n\n    // Extraer el contenido de la respuesta de OpenAI\n    let llmResponse = '';\n    if (response.choices && response.choices[0] && response.choices[0].message) {\n      llmResponse = response.choices[0].message.content || '';\n    }\n    llmResponse = llmResponse.trim();\n\n    // Intentar parsear como JSON\n    let parsed;\n    try {\n      parsed = JSON.parse(llmResponse);\n    } catch (e) {\n      // Fallback: buscar palabras clave\n      if (llmResponse.toUpperCase().includes('NEGATIVO')) {\n        parsed = { sentiment: 'NEGATIVO', score: 0.75 };\n      } else if (llmResponse.toUpperCase().includes('POSITIVO')) {\n        parsed = { sentiment: 'POSITIVO', score: 0.75 };\n      } else {\n        parsed = { sentiment: 'ERROR', score: 0, raw_response: llmResponse };\n      }\n    }\n\n    const sentiment = (parsed.sentiment || 'ERROR').toUpperCase();\n    const score = parsed.score || 0;\n\n    results.push({\n      json: {\n        ...tweetData,\n        sentiment: sentiment,\n        sentiment_score: score,\n        classification_raw: llmResponse,\n        processed_at: new Date().toISOString()\n      }\n    });\n  } catch (error) {\n    const tweetData = $('Preparar Datos del Tweet').item.json;\n    results.push({\n      json: {\n        ...tweetData,\n        sentiment: 'ERROR',\n        sentiment_score: 0,\n        error_message: error.message,\n        processed_at: new Date().toISOString()\n      }\n    });\n  }\n}\n\nreturn results;"
+      },
+      "id": "a1b2c3d4-0001-4000-a000-000000000004",
+      "name": "Parsear Clasificacion",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        860,
+        400
+      ],
+      "notes": "Extrae la respuesta de OpenAI, parsea el JSON, combina con los datos originales del tweet. Maneja errores de API y respuestas inesperadas con fallbacks."
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": false,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "id": "condition-negativo",
+              "leftValue": "={{ $json.sentiment }}",
+              "rightValue": "NEGATIVO",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "a1b2c3d4-0001-4000-a000-000000000005",
+      "name": "Es Negativo?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1080,
+        400
+      ],
+      "notes": "Evalua el campo sentiment. Si es NEGATIVO va a la rama de analisis detallado. Si no, va a verificar si es positivo o error."
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.openai.com/v1/chat/completions",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({model: 'gpt-4o-mini', temperature: 0.3, max_tokens: 500, response_format: {type: 'json_object'}, messages: [{role: 'system', content: 'Eres un analista experto en comunicacion digital y reputacion de marca. Analiza tweets negativos sobre una empresa y genera informacion util para el equipo. Responde UNICAMENTE con un JSON valido con estos campos: summary (resumen conciso del tweet en 1-2 oraciones), reasons (array con las razones especificas del sentimiento negativo), severity (alta, media o baja segun impacto potencial en reputacion), category (producto, servicio, precio, atencion u otro), suggested_response (borrador de respuesta empatica y profesional para el community manager). No incluyas texto fuera del JSON.'}, {role: 'user', content: 'Analiza este tweet negativo de @' + $json.tweet_author + ': ' + $json.tweet_text + ' (Score de negatividad: ' + $json.sentiment_score + ')'}]}) }}",
+        "options": {
+          "response": {
+            "response": {
+              "neverError": true
+            }
+          }
+        }
+      },
+      "id": "a1b2c3d4-0001-4000-a000-000000000006",
+      "name": "LLM 2 - Analisis Detallado (Negativo)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1340,
+        300
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "OPENAI_HEADER_AUTH_ID",
+          "name": "OpenAI API"
+        }
+      },
+      "notes": "Segundo LLM: para tweets negativos genera resumen, razones, severidad, categoria y respuesta sugerida. Usa temperatura 0.3 para balancear consistencia con creatividad en la respuesta sugerida."
+    },
+    {
+      "parameters": {
+        "jsCode": "// Parsear la respuesta del segundo LLM (analisis detallado)\nconst items = $input.all();\nconst results = [];\n\nfor (const item of items) {\n  try {\n    const prevData = $('Parsear Clasificacion').item.json;\n    const response = item.json;\n\n    let llmResponse = '';\n    if (response.error) {\n      llmResponse = 'Error en API: ' + (response.error.message || 'desconocido');\n    } else if (response.choices && response.choices[0] && response.choices[0].message) {\n      llmResponse = response.choices[0].message.content || '';\n    }\n    llmResponse = llmResponse.trim();\n\n    let analysis;\n    try {\n      analysis = JSON.parse(llmResponse);\n    } catch (e) {\n      analysis = {\n        summary: llmResponse.substring(0, 200) || 'No se pudo generar resumen',\n        reasons: ['No se pudo parsear la respuesta del modelo'],\n        severity: 'media',\n        category: 'otro',\n        suggested_response: 'Se requiere revision manual de este tweet.'\n      };\n    }\n\n    results.push({\n      json: {\n        tweet_text: prevData.tweet_text,\n        tweet_author: prevData.tweet_author,\n        tweet_id: prevData.tweet_id,\n        tweet_date: prevData.tweet_date,\n        sentiment: prevData.sentiment,\n        sentiment_score: prevData.sentiment_score,\n        analysis_summary: analysis.summary || 'Sin resumen',\n        analysis_reasons: analysis.reasons || [],\n        analysis_severity: analysis.severity || 'media',\n        analysis_category: analysis.category || 'otro',\n        suggested_response: analysis.suggested_response || 'Revision manual requerida',\n        analysis_raw: llmResponse,\n        processed_at: prevData.processed_at\n      }\n    });\n  } catch (error) {\n    const prevData = $('Parsear Clasificacion').item.json;\n    results.push({\n      json: {\n        ...prevData,\n        analysis_summary: 'Error al procesar analisis: ' + error.message,\n        analysis_reasons: [error.message],\n        analysis_severity: 'media',\n        analysis_category: 'otro',\n        suggested_response: 'Revision manual requerida',\n        error_in_analysis: true\n      }\n    });\n  }\n}\n\nreturn results;"
+      },
+      "id": "a1b2c3d4-0001-4000-a000-000000000007",
+      "name": "Parsear Analisis Detallado",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1560,
+        300
+      ],
+      "notes": "Extrae los campos del analisis (resumen, razones, severidad, categoria, respuesta sugerida) de la respuesta de OpenAI. Combina con datos previos del tweet."
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "https://api.giphy.com/v1/gifs/search",
+        "authentication": "none",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "api_key",
+              "value": "={{ $vars.GIPHY_API_KEY }}"
+            },
+            {
+              "name": "q",
+              "value": "={{ $json.analysis_category + ' fail' }}"
+            },
+            {
+              "name": "limit",
+              "value": "5"
+            },
+            {
+              "name": "rating",
+              "value": "g"
+            },
+            {
+              "name": "lang",
+              "value": "es"
+            }
+          ]
+        },
+        "options": {
+          "response": {
+            "response": {
+              "neverError": true
+            }
+          }
+        }
+      },
+      "id": "a1b2c3d4-0001-4000-a000-000000000014",
+      "name": "Buscar GIF en Giphy",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1780,
+        300
+      ],
+      "notes": "Busca un GIF relacionado con la categoria del tweet negativo usando la API de Giphy. Usa la categoria del analisis como termino de busqueda. Rating G para contenido seguro."
+    },
+    {
+      "parameters": {
+        "jsCode": "// Combinar datos del analisis con el GIF de Giphy\nconst items = $input.all();\nconst results = [];\n\nfor (const item of items) {\n  try {\n    const analysisData = $('Parsear Analisis Detallado').item.json;\n    const giphyResponse = item.json;\n\n    // Extraer URL del GIF (elegir uno al azar entre los resultados)\n    let gifUrl = '';\n    let gifTitle = '';\n    if (giphyResponse.data && giphyResponse.data.length > 0) {\n      const randomIndex = Math.floor(Math.random() * giphyResponse.data.length);\n      const gif = giphyResponse.data[randomIndex];\n      gifUrl = gif.images?.fixed_height?.url || gif.images?.original?.url || '';\n      gifTitle = gif.title || '';\n    }\n\n    results.push({\n      json: {\n        ...analysisData,\n        gif_url: gifUrl,\n        gif_title: gifTitle\n      }\n    });\n  } catch (error) {\n    const analysisData = $('Parsear Analisis Detallado').item.json;\n    results.push({\n      json: {\n        ...analysisData,\n        gif_url: '',\n        gif_title: 'No se pudo obtener GIF'\n      }\n    });\n  }\n}\n\nreturn results;"
+      },
+      "id": "a1b2c3d4-0001-4000-a000-000000000015",
+      "name": "Preparar GIF + Datos",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2000,
+        300
+      ],
+      "notes": "Elige un GIF al azar de los resultados de Giphy y lo combina con los datos del analisis para usarlo en el email."
+    },
+    {
+      "parameters": {
+        "fromEmail": "={{ $vars.NOTIFICATION_EMAIL_FROM }}",
+        "toEmail": "={{ $vars.NOTIFICATION_EMAIL_TO }}",
+        "subject": "=Tweet Negativo Detectado - {{ $json.analysis_severity }} - {{ $json.analysis_category }}",
+        "emailType": "html",
+        "html": "=<!DOCTYPE html>\n<html>\n<head>\n  <style>\n    body { font-family: Arial, sans-serif; margin: 0; padding: 20px; background-color: #f5f5f5; }\n    .container { max-width: 600px; margin: 0 auto; background: white; border-radius: 8px; overflow: hidden; box-shadow: 0 2px 10px rgba(0,0,0,0.1); }\n    .header { background: #dc3545; color: white; padding: 20px; text-align: center; }\n    .header h1 { margin: 0; font-size: 20px; }\n    .content { padding: 20px; }\n    .tweet-box { background: #f8f9fa; border-left: 4px solid #dc3545; padding: 15px; margin: 15px 0; border-radius: 4px; }\n    .section { margin: 15px 0; }\n    .section h3 { color: #333; margin-bottom: 8px; border-bottom: 1px solid #eee; padding-bottom: 5px; }\n    .badge { display: inline-block; padding: 3px 10px; border-radius: 12px; font-size: 12px; font-weight: bold; }\n    .badge-alta { background: #dc3545; color: white; }\n    .badge-media { background: #ffc107; color: #333; }\n    .badge-baja { background: #28a745; color: white; }\n    .reasons-list { padding-left: 20px; }\n    .reasons-list li { margin: 5px 0; color: #555; }\n    .suggested { background: #e8f5e9; border-left: 4px solid #28a745; padding: 15px; margin: 15px 0; border-radius: 4px; }\n    .gif-section { text-align: center; padding: 15px 0; }\n    .gif-section img { max-width: 100%; border-radius: 8px; }\n    .gif-section p { font-size: 11px; color: #aaa; margin-top: 5px; }\n    .footer { background: #f8f9fa; padding: 15px; text-align: center; font-size: 12px; color: #999; }\n    .meta { color: #888; font-size: 13px; }\n  </style>\n</head>\n<body>\n  <div class=\"container\">\n    <div class=\"header\">\n      <h1>Alerta: Tweet Negativo Detectado</h1>\n    </div>\n    <div class=\"content\">\n      <div class=\"section\">\n        <h3>Tweet Original</h3>\n        <div class=\"tweet-box\">\n          <strong>@{{ $json.tweet_author }}</strong>\n          <p>{{ $json.tweet_text }}</p>\n          <span class=\"meta\">Fecha: {{ $json.tweet_date }} | ID: {{ $json.tweet_id }}</span>\n        </div>\n      </div>\n      \n      <div class=\"section\">\n        <h3>Clasificacion</h3>\n        <p>\n          Sentimiento: <strong style=\"color: #dc3545;\">{{ $json.sentiment }}</strong> \n          (Confianza: {{ $json.sentiment_score }})\n        </p>\n        <p>Severidad: <span class=\"badge badge-{{ $json.analysis_severity }}\">{{ $json.analysis_severity }}</span></p>\n        <p>Categoria: <strong>{{ $json.analysis_category }}</strong></p>\n      </div>\n\n      <div class=\"section\">\n        <h3>Resumen</h3>\n        <p>{{ $json.analysis_summary }}</p>\n      </div>\n\n      <div class=\"section\">\n        <h3>Razones del Sentimiento Negativo</h3>\n        <ul class=\"reasons-list\">\n          {{ $json.analysis_reasons.map(r => '<li>' + r + '</li>').join('') }}\n        </ul>\n      </div>\n\n      <div class=\"section\">\n        <h3>Respuesta Sugerida</h3>\n        <div class=\"suggested\">\n          <p>{{ $json.suggested_response }}</p>\n        </div>\n      </div>\n\n      <div class=\"gif-section\">\n        <h3 style=\"color: #333; border-bottom: 1px solid #eee; padding-bottom: 5px;\">Mientras tanto, un GIF relevante...</h3>\n        <img src=\"{{ $json.gif_url }}\" alt=\"GIF relacionado\" />\n        <p>via GIPHY</p>\n      </div>\n    </div>\n    <div class=\"footer\">\n      <p>Generado por el sistema de analisis de tweets | {{ $json.processed_at }}</p>\n    </div>\n  </div>\n</body>\n</html>",
+        "options": {}
+      },
+      "id": "a1b2c3d4-0001-4000-a000-000000000008",
+      "name": "Notificacion Email - Tweet Negativo",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [
+        2220,
+        300
+      ],
+      "credentials": {
+        "smtp": {
+          "id": "SMTP_CREDENTIAL_ID",
+          "name": "SMTP Gmail"
+        }
+      },
+      "notes": "Envia email HTML con el analisis completo del tweet negativo: tweet original, clasificacion, resumen, razones y respuesta sugerida."
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "value": "={{ $vars.GOOGLE_SHEET_IDS }}",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Resultados",
+          "mode": "name"
+        },
+        "operation": "append",
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "tweet_id": "={{ $json.tweet_id }}",
+            "tweet_author": "={{ $json.tweet_author }}",
+            "tweet_text": "={{ $json.tweet_text }}",
+            "tweet_date": "={{ $json.tweet_date }}",
+            "sentiment": "={{ $json.sentiment }}",
+            "sentiment_score": "={{ $json.sentiment_score }}",
+            "summary": "={{ $json.analysis_summary }}",
+            "reasons": "={{ $json.analysis_reasons.join(' | ') }}",
+            "severity": "={{ $json.analysis_severity }}",
+            "category": "={{ $json.analysis_category }}",
+            "suggested_response": "={{ $json.suggested_response }}",
+            "processed_at": "={{ $json.processed_at }}",
+            "gif_url": "={{ $json.gif_url }}",
+            "gif_title": "={{ $json.gif_title }}"
+          }
+        },
+        "options": {}
+      },
+      "id": "a1b2c3d4-0001-4000-a000-000000000009",
+      "name": "Registrar Negativo en Google Sheets",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "onError": "continueRegularOutput",
+      "position": [
+        2440,
+        300
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "GOOGLE_SHEETS_CREDENTIAL_ID",
+          "name": "Google Sheets OAuth2"
+        }
+      },
+      "notes": "Guarda el resultado completo del analisis en la hoja Resultados para historial y metricas."
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": false,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "id": "condition-error",
+              "leftValue": "={{ $json.sentiment }}",
+              "rightValue": "ERROR",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "a1b2c3d4-0001-4000-a000-000000000010",
+      "name": "Es Error?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1340,
+        550
+      ],
+      "notes": "Si la clasificacion dio ERROR (respuesta inesperada o fallo de API), manda notificacion. Si no, registra como positivo."
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "value": "={{ $vars.GOOGLE_SHEET_IDS }}",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Resultados",
+          "mode": "name"
+        },
+        "operation": "append",
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "tweet_id": "={{ $json.tweet_id }}",
+            "tweet_author": "={{ $json.tweet_author }}",
+            "tweet_text": "={{ $json.tweet_text }}",
+            "tweet_date": "={{ $json.tweet_date }}",
+            "sentiment": "={{ $json.sentiment }}",
+            "sentiment_score": "={{ $json.sentiment_score }}",
+            "summary": "Tweet positivo - sin analisis adicional",
+            "reasons": "",
+            "severity": "",
+            "category": "",
+            "suggested_response": "",
+            "processed_at": "={{ $json.processed_at }}",
+            "gif_url": "={{ $json.gif_url }}",
+            "gif_title": "={{ $json.gif_title }}"
+          }
+        },
+        "options": {}
+      },
+      "id": "a1b2c3d4-0001-4000-a000-000000000011",
+      "name": "Registrar Positivo en Google Sheets",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        2040,
+        700
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "GOOGLE_SHEETS_CREDENTIAL_ID",
+          "name": "Google Sheets OAuth2"
+        }
+      },
+      "notes": "Registra tweets positivos en la hoja Resultados con datos basicos."
+    },
+    {
+      "parameters": {
+        "fromEmail": "={{ $vars.NOTIFICATION_EMAIL_FROM }}",
+        "toEmail": "={{ $vars.NOTIFICATION_EMAIL_TO }}",
+        "subject": "Error en Clasificacion de Tweet - Revision Manual",
+        "emailType": "html",
+        "html": "=<!DOCTYPE html>\n<html>\n<body style=\"font-family: Arial, sans-serif; padding: 20px;\">\n  <div style=\"max-width: 600px; margin: 0 auto; background: white; border-radius: 8px; border: 2px solid #ffc107; padding: 20px;\">\n    <h2 style=\"color: #856404;\">Error en el Procesamiento de Tweet</h2>\n    <p>El sistema encontro un error al clasificar el siguiente tweet. Se requiere revision manual.</p>\n    <div style=\"background: #fff3cd; padding: 15px; border-radius: 4px; margin: 15px 0;\">\n      <strong>Tweet:</strong> {{ $json.tweet_text }}<br>\n      <strong>Autor:</strong> @{{ $json.tweet_author }}<br>\n      <strong>Error:</strong> {{ $json.error_message || 'Respuesta inesperada del modelo' }}<br>\n      <strong>Respuesta raw:</strong> {{ $json.classification_raw || 'N/A' }}\n    </div>\n    <p style=\"color: #666; font-size: 12px;\">Procesado: {{ $json.processed_at }}</p>\n  </div>\n</body>\n</html>",
+        "options": {}
+      },
+      "id": "a1b2c3d4-0001-4000-a000-000000000012",
+      "name": "Notificacion de Error",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [
+        1600,
+        480
+      ],
+      "credentials": {
+        "smtp": {
+          "id": "SMTP_CREDENTIAL_ID",
+          "name": "SMTP Gmail"
+        }
+      },
+      "notes": "Envia alerta por email cuando el modelo devuelve algo inesperado o falla la API, para que el equipo revise manualmente."
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "https://api.giphy.com/v1/gifs/search",
+        "authentication": "none",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "api_key",
+              "value": "={{ $vars.GIPHY_API_KEY }}"
+            },
+            {
+              "name": "q",
+              "value": "happy thumbs up good news celebration"
+            },
+            {
+              "name": "limit",
+              "value": "5"
+            },
+            {
+              "name": "rating",
+              "value": "g"
+            },
+            {
+              "name": "lang",
+              "value": "es"
+            }
+          ]
+        },
+        "options": {
+          "response": {
+            "response": {
+              "neverError": true
+            }
+          }
+        }
+      },
+      "id": "a1b2c3d4-0001-4000-a000-000000000016",
+      "name": "Buscar GIF Positivo en Giphy",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1600,
+        700
+      ],
+      "notes": "Busca un GIF positivo o celebratorio en Giphy cuando el tweet es positivo. Usa terminos como happy, thumbs up y celebration."
+    },
+    {
+      "parameters": {
+        "jsCode": "// Combinar datos del tweet positivo con el GIF de Giphy\nconst items = $input.all();\nconst results = [];\n\nfor (const item of items) {\n  try {\n    const tweetData = $('Parsear Clasificacion').item.json;\n    const giphyResponse = item.json;\n\n    let gifUrl = '';\n    let gifTitle = '';\n    if (giphyResponse.data && giphyResponse.data.length > 0) {\n      const randomIndex = Math.floor(Math.random() * giphyResponse.data.length);\n      const gif = giphyResponse.data[randomIndex];\n      gifUrl = gif.images?.fixed_height?.url || gif.images?.original?.url || '';\n      gifTitle = gif.title || '';\n    }\n\n    results.push({\n      json: {\n        ...tweetData,\n        gif_url: gifUrl,\n        gif_title: gifTitle\n      }\n    });\n  } catch (error) {\n    const tweetData = $('Parsear Clasificacion').item.json;\n    results.push({\n      json: {\n        ...tweetData,\n        gif_url: '',\n        gif_title: 'No se pudo obtener GIF'\n      }\n    });\n  }\n}\n\nreturn results;"
+      },
+      "id": "a1b2c3d4-0001-4000-a000-000000000017",
+      "name": "Preparar GIF Positivo",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1820,
+        700
+      ],
+      "notes": "Elige un GIF positivo al azar de los resultados de Giphy y lo combina con los datos del tweet para registrarlo en Google Sheets."
+    },
+    {
+      "parameters": {
+        "content": "## Workflow: Analisis Automatizado de Tweets\n\nFlujo del sistema:\n1. Trigger: Google Sheets detecta nueva fila\n2. Preparar datos: Extrae campos del tweet\n3. LLM 1 (HTTP Request a OpenAI): Clasifica sentimiento\n4. Parsear: Procesa respuesta JSON\n5. Condicional: Evalua sentimiento\n   - NEGATIVO -> LLM 2 analisis detallado -> Giphy API (GIF negativo) -> Email + Log\n   - POSITIVO -> Giphy API (GIF positivo) -> Log en Google Sheets\n   - ERROR -> Notificacion de error\n\nAPIs externas:\n- OpenAI (clasificacion + analisis)\n- Giphy (GIF para negativos y positivos)\n\nCredenciales necesarias:\n- Google Sheets OAuth2\n- Header Auth con API Key de OpenAI\n- SMTP para email\n\nVariables (Settings > Variables):\n- GOOGLE_SHEET_IDS\n- NOTIFICATION_EMAIL_FROM\n- NOTIFICATION_EMAIL_TO\n- GIPHY_API_KEY",
+        "height": 380,
+        "width": 360
+      },
+      "id": "a1b2c3d4-0001-4000-a000-000000000013",
+      "name": "Nota Adhesiva",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -100,
+        280
+      ]
+    }
+  ],
+  "connections": {
+    "Trigger - Nueva Fila en Google Sheets": {
+      "main": [
+        [
+          {
+            "node": "Preparar Datos del Tweet",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Preparar Datos del Tweet": {
+      "main": [
+        [
+          {
+            "node": "LLM 1 - Clasificador de Sentimiento",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "LLM 1 - Clasificador de Sentimiento": {
+      "main": [
+        [
+          {
+            "node": "Parsear Clasificacion",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parsear Clasificacion": {
+      "main": [
+        [
+          {
+            "node": "Es Negativo?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Es Negativo?": {
+      "main": [
+        [
+          {
+            "node": "LLM 2 - Analisis Detallado (Negativo)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Es Error?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "LLM 2 - Analisis Detallado (Negativo)": {
+      "main": [
+        [
+          {
+            "node": "Parsear Analisis Detallado",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parsear Analisis Detallado": {
+      "main": [
+        [
+          {
+            "node": "Buscar GIF en Giphy",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Buscar GIF en Giphy": {
+      "main": [
+        [
+          {
+            "node": "Preparar GIF + Datos",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Preparar GIF + Datos": {
+      "main": [
+        [
+          {
+            "node": "Notificacion Email - Tweet Negativo",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Registrar Negativo en Google Sheets",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Notificacion Email - Tweet Negativo": {
+      "main": []
+    },
+    "Es Error?": {
+      "main": [
+        [
+          {
+            "node": "Notificacion de Error",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Buscar GIF Positivo en Giphy",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Buscar GIF Positivo en Giphy": {
+      "main": [
+        [
+          {
+            "node": "Preparar GIF Positivo",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Preparar GIF Positivo": {
+      "main": [
+        [
+          {
+            "node": "Registrar Positivo en Google Sheets",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "saveManualExecutions": true,
+    "callerPolicy": "workflowsFromSameOwner"
+  },
+  "staticData": null,
+  "tags": [
+    {
+      "name": "Proyecto Final",
+      "id": "tag-proyecto-final"
+    },
+    {
+      "name": "LLM",
+      "id": "tag-llm"
+    },
+    {
+      "name": "Sentimiento",
+      "id": "tag-sentimiento"
+    }
+  ],
+  "triggerCount": 1,
+  "updatedAt": "2026-02-11T00:00:00.000Z",
+  "versionId": "2.0.0"
+}
