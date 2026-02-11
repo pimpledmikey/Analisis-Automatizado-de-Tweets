@@ -1,6 +1,10 @@
 # Analisis Automatizado de Tweets con IA
 
-Proyecto final para Coderhouse. Arme un workflow en n8n que analiza tweets automaticamente usando la API de OpenAI (GPT-4o-mini). Cuando alguien carga un tweet en una hoja de Google Sheets, el sistema lo clasifica como positivo o negativo. Si es negativo, genera un analisis completo con resumen, razones, nivel de severidad y una respuesta sugerida para el community manager, y lo manda todo por email.
+Proyecto final para Coderhouse.
+
+Arme un workflow en n8n que analiza tweets automaticamente usando la API de OpenAI (GPT-4o-mini). 
+Cuando alguien carga un tweet en una hoja de Google Sheets, el sistema lo clasifica como positivo o negativo. 
+Si es negativo, genera un analisis completo con resumen, razones, nivel de severidad y una respuesta sugerida para el community manager, y lo manda todo por email.
 
 Tambien integre la API de Giphy para buscar un GIF relacionado con cada tweet (negativo o positivo) y adjuntarlo en el email y en el registro de Google Sheets.
 
@@ -101,11 +105,3 @@ Entrega_final/
 ## Repositorio
 
 https://github.com/pimpledmikey/Analisis-Automatizado-de-Tweets
-
-
-## Posibles mejoras
-
-- Agregar categoria NEUTRAL
-- Dashboard con metricas por dia
-- Notificacion por Telegram o Slack
-- Reintentos automaticos si la API falla
